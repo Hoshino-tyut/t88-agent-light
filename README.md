@@ -4,6 +4,14 @@
 
 **v0.9.0 候选版**　·　Windows x64　·　Python 3.13　·　[MIT](LICENSE)
 
+## 界面预览
+
+![AI 哨灯 T88 模拟面板：DeepSeek 等待确认，Codex 在队列中](
+https://github.com/Hoshino-tyut/t88-agent-light/releases/download/v0.9.0/t88-panel-demo.png
+)
+
+模拟模式截图。使用示例会话，不是实体键盘实拍。
+
 ## 先在电脑上看看
 
 下载源码压缩包，解压到可写目录，安装 Python 3.13。无需管理员权限。面板已经编译好，日常使用不需要安装 Node.js。
