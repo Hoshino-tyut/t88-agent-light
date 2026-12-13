@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { track } from '../track.js'
+
+test('two concurrent sessions retain approval ownership and failure outcomes', async () => {
+  const handlers = new Map()
+  const sent = []
+  track({ on: (key, value) => handlers.set(key, value) }, data => sent.push(data))
+  const turn = handlers.get('session/event')
+  turn({id:'a'}, {type:'turn/start'})
+  turn({id:'b'}, {type:'turn/start'})
+  const result = await handlers.get('approval/request')({ sessionId:'a' }, async () => 123)
+  assert.equal(result,123)
+  turn({id:'b'}, {type:'turn/end',data:{reason:{kind:'failed'}}})
+  turn({id:'a'}, {type:'turn/end',data:{reason:{kind:'completed'}}})
+  assert.deepEqual(sent.map(e=>e.state), ['thinking','thinking','await','thinking','idle','idle'])
+  assert.equal(sent[4].outcome,'failed')
+  assert.equal(sent[5].outcome,'completed')
+  assert.equal(sent[2].session_id,sent[0].session_id)
+  assert.equal(sent[2].turn_id,sent[5].turn_id)
+  assert.notEqual(sent[0].session_id,sent[1].session_id)
+  assert.ok(sent.every((v,i)=>!i||v.seq>sent[i-1].seq))
+})
+
+test('a late approval cannot resurrect an ended turn', async () => {
+  const handlers = new Map()
+  const sent = []
+  track({on:(k,h)=>handlers.set(k,h)}, data=>sent.push(data))
+  const turn=handlers.get('session/event')
+  turn({id:'a'}, {type:'turn/start'})
+  const waiting=handlers.get('user-questions/request')({},async()=>true)
+  turn({id:'a'}, {type:'turn/end',data:{reason:{kind:'completed'}}})
+  await waiting
+  assert.deepEqual(sent.map(e=>e.state),['thinking','await','idle'])
+})

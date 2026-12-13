@@ -1,0 +1,19 @@
+{
+  "name": "@local/ai-sentry-light",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Local T88 session status bridge",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

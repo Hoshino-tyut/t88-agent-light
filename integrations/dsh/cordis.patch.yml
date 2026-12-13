@@ -1,0 +1,3 @@
+- insert:
+    - id: ai-sentry-light
+      name: '@local/ai-sentry-light'

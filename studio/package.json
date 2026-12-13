@@ -1,0 +1,1 @@
+{"name":"t88-studio","private":true,"scripts":{"build":"esbuild ui/panel.jsx --bundle --minify --outfile=public/panel.js --target=chrome105"},"dependencies":{"react":"19.3.1","react-dom":"19.3.1"},"devDependencies":{"esbuild":"0.28.2"}}
