@@ -6,9 +6,7 @@
 
 ## 界面预览
 
-![AI 哨灯 T88 模拟面板：DeepSeek 等待确认，Codex 在队列中](
-https://github.com/Hoshino-tyut/t88-agent-light/releases/download/v0.9.0/t88-panel-demo.png
-)
+![AI 哨灯 T88 模拟面板：DeepSeek 等待确认，Codex 在队列中](https://github.com/Hoshino-tyut/t88-agent-light/releases/download/v0.9.0/t88-panel-demo.png)
 
 模拟模式截图。使用示例会话，不是实体键盘实拍。
 
