@@ -476,6 +476,9 @@ class Studio:
             self.sent_state = None
             self.force = True
 
+    def external(self):
+        return getattr(self.out, "openrgb", False) is True
+
     def step(self):
         with self.lock:
             if self.closed:
@@ -487,6 +490,7 @@ class Studio:
             reassert = bool(
                 self.resync_seconds
                 and target == "base"
+                and not self.external()
                 and self.synced
                 and self.has_written
                 and now >= self.resync_at
@@ -500,10 +504,19 @@ class Studio:
                 self.synced = False
                 self.repeat = 0
                 self.retry = 0
-            frame = compose(self.cfg, target, now - self.start, key)
-            fixed = target == "base" or self.cfg["profiles"][key][target]["kind"] in (
-                "solid",
-                "builtin",
+            restore = self.external() and target == "base"
+            frame = (
+                Frame(0, (), False, 0, 0)
+                if restore
+                else compose(self.cfg, target, now - self.start, key)
+            )
+            fixed = not self.external() and (
+                target == "base"
+                or self.cfg["profiles"][key][target]["kind"]
+                in (
+                    "solid",
+                    "builtin",
+                )
             )
             if not changed and now < self.retry:
                 return
@@ -542,7 +555,9 @@ class Studio:
                 self.resync_at = self.clock() + self.resync_seconds
             if changed:
                 label = {
-                    "base": "日常 · " + MODES[frame.mode],
+                    "base": "OpenRGB · 已交还灯光"
+                    if restore
+                    else "日常 · " + MODES[frame.mode],
                     "thinking": "工作中",
                     "await": "等待确认",
                     "done": "完成提示",
@@ -579,9 +594,25 @@ class Studio:
     def shutdown(self):
         with self.lock:
             self.closed = True
-            base = daily(self.cfg)
+        self.release()
+
+    def handoff(self, output, settings):
+        # Called by the same worker that sends frames. Keep live sessions.
+        self.release()
+        with self.lock:
+            self.out = output
+            self.has_written = False
+            self.trial = None
+            self.done_until = 0
+            self.current = self.lit_agent = None
+            self.configure(settings)
+            self.disconnected()
+            self._refresh()
+
+    def release(self):
+        base = daily(self.cfg)
         try:
-            if self.has_written:
+            if self.has_written and self.out.ready and not self.external():
                 ok = False
                 for _ in range(3):
                     ok = self.out.write(base, True) or ok

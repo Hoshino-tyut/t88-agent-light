@@ -62,8 +62,17 @@ def exercise():
     expect("base", None, 0, 10)
     api("api/state", agent="dsh", session_id="D", state="thinking")
     expect("thinking", "dsh", 1)
+    devices = api("api/control", action="scan")["output"]["devices"]
+    selected = api("api/control", action="output", driver="openrgb", device=devices[0]["id"])
+    if selected["output"]["driver"] != "openrgb":
+        raise AssertionError("Simulator did not select OpenRGB")
+    expect("thinking", "dsh", 1)
     api("api/state", agent="dsh", session_id="D", state="idle", outcome="failed")
     expect("base", None, 0, 1)
+    native = api("api/control", action="output", driver="t88")
+    if native["output"]["driver"] != "t88":
+        raise AssertionError("Simulator did not return to T88")
+    expect("base", None, 0)
 
 
 def check_files(root):
@@ -85,6 +94,7 @@ def check_files(root):
         "vendor",
         "node_modules",
         "settings.json",
+        "openrgb.json",
         "agent_light_config.json",
         "demo.json",
         "config.json",

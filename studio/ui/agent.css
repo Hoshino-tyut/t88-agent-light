@@ -66,3 +66,14 @@ nav{padding:0 15px;gap:16px}nav button{font-size:14px;height:43px}.pills button{
  .queue-head{flex-wrap:wrap}.source span:first-child{color:#eee}
 }
 @media(max-width:540px){.sequence .entry small{order:4;flex-basis:100%}.sequence .rank{display:none}.sequence .entry b{font-size:12px}}
+.device{min-width:0;white-space:nowrap}.device span{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.devicepicker{margin:0 0 14px;padding:16px 24px;background:#1b2026;border:1px solid #38424b;border-radius:16px}
+.devicepicker>.row>strong{font-size:16px}.devicepicker p,.devrow small{display:block;margin:6px 0 0;font-size:13px;color:var(--muted)}
+.devicepicker a,.picked strong,.picked svg{color:var(--mint)}
+.devrow{display:flex;align-items:center;gap:14px;border:1px solid #343e49;background:#222830;padding:12px 16px;margin:10px 0;border-radius:11px}
+.devrow div{overflow-wrap:anywhere;min-width:0}.devrow small{margin:1px 0 0}.devrow svg{flex:none}
+.devrow.picked{border-color:#427c68;background:#1c302d}.devrow button{margin-left:auto;white-space:nowrap;font-size:14px;border-radius:7px;padding:6px 12px;background:#38434d}
+.devrow.picked button{color:var(--mint);opacity:1;background:transparent}.devrow button:hover:not(:disabled){background:#50605d}
+.sdkhead{margin:16px 0 8px}.scanmsg{font-size:14px;color:#ecc287;padding:5px 0}
+@media(max-width:800px){.device span{max-width:110px}header>span,header>i{display:none}}
+@media(max-width:580px){.device span{display:none}.devicepicker{padding:13px}.devrow{gap:8px;padding:10px}.devrow svg{display:none}.device{gap:4px;padding-left:2px;font-size:13px}header{gap:6px}}

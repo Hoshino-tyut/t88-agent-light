@@ -16,11 +16,11 @@ const paths={
 };
 function Icon({id,size=17}){return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[id]}/></svg>}
 function keyName(k){return names[k]??(k.match(/^[!@#$%^&*()~_+{:?"|]/)?k.slice(-1):k.match(/[,.\/]/)?k[0]:k.replace(/_[LR]$/,''))}
-function Board({data,current,color,base,lit,multi,onTry}){
+function Board({data,current,color,base,lit,multi,onTry,rgb}){
  const cycle=(current==='done'?.9:base.kind==='blink'?1.25:base.kind==='pulse'?1.6:2.25)*([1,1.6,1.25,1,.86,.75][base.speed]||1)
  const animation=current==='base'||base.kind==='builtin'||base.kind==='solid'?'':base.kind
  return <button className={'board '+(lit?animation:'offline')} style={{'--cycle':cycle+'s','--intensity':(.58+.084*base.bright)}} disabled={!lit} aria-label="点键盘切换试灯状态" onClick={onTry}>
- <svg viewBox={`-9 -9 ${data.width+18} ${data.height+18}`} role="img" aria-label="狼途 T88 实体布局示意图">
+ <svg viewBox={`-9 -9 ${data.width+18} ${data.height+18}`} role="img" aria-label={rgb?'OpenRGB 灯光示意图':'狼途 T88 实体布局示意图'}>
  <defs><linearGradient id="body" x2="0" y2="1"><stop stopColor="#393f49"/><stop offset="1" stopColor="#191d24"/></linearGradient>
  <linearGradient id="cap" x2=".04" y2="1"><stop stopColor="#373d46"/><stop offset="1" stopColor="#22262e"/></linearGradient></defs>
  <rect x="-8" y="-7" width={data.width+16} height={data.height+15} rx="14" fill="url(#body)" stroke="#555e68"/>
@@ -36,7 +36,7 @@ function Board({data,current,color,base,lit,multi,onTry}){
     <rect x="4" y={h-3.1} width={w-8} height="1.8" rx="1" className="shine" fill={c}/>
     {k.name==='Space'?<path d={`M${w/2-23} 22 h46`} stroke={c} strokeWidth="2"/>:<text x={w/2} y={h/2+3} fontSize={name.length>=4?11.5:14} textAnchor="middle" fill={c} className="legend">{name}</text>}
    </g>})}
- <g transform="translate(769 170)"><text fontFamily="Consolas,monospace" fontWeight="bold" fontSize="16" letterSpacing="2" fill="#707a86">T88</text>
+ <g transform="translate(769 170)"><text fontFamily="Consolas,monospace" fontWeight="bold" fontSize="16" letterSpacing="2" fill="#707a86">{rgb?'RGB':'T88'}</text>
  {[0,1,2].map(n=><circle key={n} cx={55+n*14} cy="-5" r="3" fill={lit&&n===0?color:'#343b47'}/>)}</g>
  </svg></button>
 }
@@ -74,7 +74,7 @@ function Mode({name,fx,change,modes}){
  return <div className="mode">
   <label className="select"><select aria-label={name+(agent?'灯效':'模式')} value={native?fx.mode:fx.kind} onChange={e=>choose(e.target.value)}>
    {agent?<><optgroup label="基础灯效"><EffectOptions items={FX}/></optgroup>
-    <optgroup label="日常灯效"><EffectOptions items={modes}/></optgroup></>:<EffectOptions items={modes}/>}
+    {modes&&<optgroup label="日常灯效"><EffectOptions items={modes}/></optgroup>}</>:<EffectOptions items={modes}/>}
   </select><Icon id="down" size={14}/></label>
   {native&&<button className={'mix '+(fx.colorful?'selected':'')} title={fx.colorful?'切换为左侧单色':'切换为多彩'} aria-label={name+'多彩'} aria-pressed={fx.colorful} onClick={()=>change({colorful:!fx.colorful})}>{fx.colorful?'多彩':'单色'}</button>}
  </div>
@@ -128,7 +128,34 @@ function Queue({view,profiles,modes,dismiss}){
   </div>
  </div>
 }
+function Devices({view,busy,submit,close}){
+ const {driver,devices,device,error}=view.output
+ const native=driver==='t88'
+ function useDevice(driver,id){
+   submit({action:'output',driver,device:id})
+   close()
+ }
+ return <section className="devicepicker" id="devices" aria-label="键盘连接">
+   <div className="row"><strong>选择键盘</strong><button className="text" onClick={close} aria-label="关闭键盘选择"><Icon id="close"/></button></div>
+   <div className={'devrow '+(native?'picked':'')}>
+    <Icon id="cable" size={21}/><div><strong>狼途 T88</strong><small>USB 独立驱动 · 19 种原生灯效</small></div>
+    <button disabled={native||busy} onClick={()=>useDevice('t88')}>{native?'已选用':'使用 T88'}</button>
+   </div>
+   <div className="row sdkhead"><strong>通过 OpenRGB 连接</strong>
+     <button className="text" disabled={busy} onClick={()=>submit({action:'scan'})}><Icon id="retry" size={14}/>{busy?'正在检测…':'重新检测'}</button>
+   </div>
+   {devices.map((d,i)=><div key={d.id+i} className={'devrow '+(d.id===device?'picked':'')}>
+    <Icon id="cable" size={21}/><div><strong>{d.name}</strong><small>{d.leds} 颗灯 · {d.reason||'逐灯控制 · 4 种基础灯效'}</small></div>
+    <button aria-label={'选择 '+d.name} disabled={busy||!d.supported||device===d.id} onClick={()=>useDevice('openrgb',d.id)}>{!d.supported?'不可用':device===d.id?'已选用':'使用此键盘'}</button>
+   </div>)}
+   {error&&<div className="scanmsg" role="status">{error}</div>}
+   <p>{view.demo?'模拟设备仅用于预览，不连接本机 OpenRGB 或 USB 设备。':'请打开 OpenRGB 的 SDK 服务器，使用本机端口 6742。只控制你选中的键盘，请勿让两个驱动同时控制同一设备。'}</p>
+   {!view.demo&&<p>如果列表里没有你的键盘，请先在 <a href="https://openrgb.org/devices_1.1.html" target="_blank" rel="noreferrer">支持列表</a> 核对型号，确认 OpenRGB 能单独更改它的灯光。</p>}
+ </section>
+}
+
 function Panel(){
+ const [devicesOpen,showDevices]=useState(false)
  const [layout,setLayout]=useState(null),[view,setView]=useState(null),[cfg,setCfg]=useState(null)
  const [error,setError]=useState(''),[offline,setOffline]=useState(false),[busy,setBusy]=useState(false)
  const [tab,setTab]=useState(0),[choice,selectAgent]=useState('')
@@ -183,13 +210,14 @@ function Panel(){
  function preview(kind){flush();submit({action:'preview',kind,agent:choice})}
  if(!layout||!view||!cfg)return <div className="waiting">{error||(offline?'灯控服务未运行，请双击桌面的「AI 哨灯 T88」':'正在连接 T88…')}</div>
  const {current,ready,demo,available,agents,history,lit_agent,sessions:queue}=view,b=cfg.base
+ const output=view.output||{driver:'t88'},rgb=output.driver==='openrgb'
  const online=ready&&!offline,trial=view.preview
  const selected=cfg.profiles[choice], name=keyLabel(choice,available)
  const fx=current==='base'?b:cfg.profiles[lit_agent]?.[current]||b
- const multi=(current==='base'||fx.kind==='builtin')&&fx.colorful
- const color=multi?'#87e6c5':fx.color
+ const multi=!rgb&&(current==='base'||fx.kind==='builtin')&&fx.colorful
+ const color=rgb&&current==='base'?'#99acbb':multi?'#87e6c5':fx.color
  const next={base:'thinking',thinking:'await',await:'done',done:'base'}[current]
- const mode=layout.modes[b.mode]
+ const mode=rgb?'OpenRGB 原灯效':layout.modes[b.mode]
  const owner=lit_agent?keyLabel(lit_agent,available):''
  const multiple=queue.filter(row=>row.agent===lit_agent).length>1
  const sessionTag=!trial&&multiple&&queue[0]?.agent===lit_agent?' '+shortId(queue[0].number):''
@@ -201,10 +229,11 @@ function Panel(){
  const nextLabel=!online?'重连后':trial?'试灯后':'下一位'
  const activeTrial=trial&&trial!=='base'?keyLabel(view.trial_agent,available):''
  return <div className="shell" style={{'--light':online?color:'#9197a4'}}>
-  <header><img src="/icon.svg" alt=""/><strong>AI 哨灯</strong><i/><span>T88 独立灯控</span>
-   <button className={'device '+(online?'':'lost')} onClick={()=>submit({action:'reconnect'})} title="重新连接有线键盘"><em/>{offline?'服务已退出':demo?'模拟设备':ready?'T88 · USB 已连接':'设备未连接'}<Icon id="retry" size={14}/></button>
+  <header><img src="/icon.svg" alt=""/><strong>AI 哨灯</strong><i/><span>{rgb?'OpenRGB':'T88 独立灯控'}</span>
+   <button className={'device '+(online?'':'lost')} disabled={offline||!view.output} aria-expanded={devicesOpen} aria-controls="devices" onClick={()=>{flush();showDevices(!devicesOpen);if(!devicesOpen)submit({action:'scan'})}} title="选择键盘或切换驱动"><em/><span>{offline?'服务已退出':demo?'模拟设备':ready?rgb?output.name:'T88 · USB 已连接':'设备未连接'}</span>选择键盘<Icon id="down" size={14}/></button>
    <div className="master">AI 总开关<Switch label="AI 总开关" on={cfg.enabled} change={v=>edit('master',{enabled:v})}/></div>
   </header>
+  {devicesOpen&&view.output&&<Devices view={view} busy={busy} submit={submit} close={()=>showDevices(false)}/>}
   {(!online||error)&&<div className="warning">{error||(offline?'请重新打开桌面的「AI 哨灯 T88」':view.problem)}<button onClick={()=>{setError('');if(!offline)submit({action:'reconnect'})}}>重试</button></div>}
   <main>
    <section className="hero">
@@ -212,9 +241,9 @@ function Panel(){
      <span className="sub">{!online?'未控制键盘':trial?kindText+' · 试灯中 · '+view.remaining+' 秒':kindText+' · '+(current==='done'?'即将恢复日常灯效':summary)}</span></div>
      <div className="try"><span>{trial?activeTrial:name}</span><button className={'run '+(trial?'pause':'')} disabled={!online} onClick={()=>preview(trial?'cancel':'cycle')}><Icon id={trial?'stop':'play'} size={15}/>{trial?'结束试灯':'试灯一轮'}</button></div>
     </div>
-    <Board data={layout.keys} current={current} color={color} base={fx} multi={multi} lit={online} onTry={()=>preview(next)}/>
-    <div className="below"><span>{online?(demo?'模拟预览':busy?'正在保存…':view.synced?'指令已发送':'正在同步灯效…'):'未发送指令'}</span>
-    {nextAgent?<button onClick={()=>{flush();setTab(2)}} className="nextup">{nextLabel} · {keyLabel(nextAgent.agent,available)} {shortId(nextAgent.number)}　查看顺序</button>:<span>{trial?'试灯后自动恢复日常灯效':'点键盘切换试灯状态'}</span>}</div>
+    <Board rgb={rgb} data={layout.keys} current={current} color={color} base={fx} multi={multi} lit={online} onTry={()=>preview(next)}/>
+    <div className="below"><span>{online?(demo?'模拟预览':busy?'正在更新…':rgb&&current==='base'?'原灯效由 OpenRGB 管理':view.synced?'指令已发送':'正在同步灯效…'):'未发送指令'}</span>
+    {nextAgent?<button onClick={()=>{flush();setTab(2)}} className="nextup">{nextLabel} · {keyLabel(nextAgent.agent,available)} {shortId(nextAgent.number)}　查看顺序</button>:<span>{trial?'试灯后自动交回控制':rgb?'示意布局 · 点键盘切换试灯状态':'点键盘切换试灯状态'}</span>}</div>
    </section>
    <section className="controls">
     <nav>{TABS.map((title,i)=><button key={i} aria-pressed={tab===i} onClick={()=>{flush();setTab(i)}}>{title}{i===2&&<small>{queue.length}</small>}</button>)}
@@ -226,10 +255,15 @@ function Panel(){
      })}</div>
      <div className="editorline"><strong>{available[choice]}</strong><Switch label={'启用 '+available[choice]} on={selected.enabled} change={v=>edit('agent',{enabled:v})}/>
      <span>{!selected.enabled?'未启用 · 可单独试灯':!cfg.enabled?'总开关已关':selectedCount>1?selectedCount+' 个会话 · '+labels[agents[choice]]:labels[agents[choice]]}</span>
-     <small>{trial?(fx.kind==='builtin'?'部分日常灯效需要按键触发':'试灯期间仍会记录新任务'):'每个状态可选 '+Object.keys(FX).length+' 种基础灯效和 '+Object.keys(layout.modes).length+' 种日常灯效'}</small></div>
-     {STATE_KEYS.map(state=><Control key={choice+state} state={state} name={name} fx={selected[state]} modes={layout.modes} online={online} preview={preview} change={(v,d)=>edit(state,v,d)}/>)}
+     <small>{trial?(fx.kind==='builtin'?'部分日常灯效需要按键触发':'试灯期间仍会记录新任务'):rgb?'OpenRGB · 4 种基础灯效': '每个状态可选 '+Object.keys(FX).length+' 种基础灯效和 '+Object.keys(layout.modes).length+' 种日常灯效'}</small></div>
+     {STATE_KEYS.map(state=><Control key={choice+state} state={state} name={name} fx={selected[state]} modes={rgb?null:layout.modes} online={online} preview={preview} change={(v,d)=>edit(state,v,d)}/>)}
     </div>}
-    {tab===1&&<div className="everyday">
+    {tab===1&&rgb&&<div className="everyday">
+     <div className="row"><h2>恢复 OpenRGB 原灯效</h2><button className="text" disabled={!online} onClick={()=>preview('base')}>暂时交还 10 秒</button></div>
+     <div className="desc">请在空闲时用 OpenRGB 设置平时的灯光。任务开始前，哨灯会记住这把键盘的模式和逐键颜色。全部任务结束、暂停或退出时，会尝试恢复原来的灯光。</div>
+     <div className="desc">面板显示示意布局。原灯效、动画相位和实际颜色以键盘为准。</div>
+    </div>}
+    {tab===1&&!rgb&&<div className="everyday">
      <div className="row"><h2>日常灯效</h2><button className="text" disabled={!online} onClick={()=>preview('base')}>试亮 10 秒</button></div>
      <div className="everyrow"><Swatch name="日常单色" value={b.color} change={v=>edit('base',{color:v,colorful:false},true)}/><Mode name="日常" fx={b} modes={layout.modes} change={v=>edit('base',v)}/></div>
      <Slider name="亮度" context="日常" icon="sun" min={1} value={b.bright} change={v=>edit('base',{bright:v},true)}/>
@@ -239,7 +273,7 @@ function Panel(){
     {tab===2&&<Queue view={view} profiles={cfg.profiles} modes={layout.modes} dismiss={number=>submit({action:'dismiss',number})}/>}
     {tab===3&&<div className="log">{history.length?history.map((e,i)=><p key={i}><time>{e.time}</time>{e.text.split(' · ').map(x=>available[x]||x).join(' · ')}</p>):'暂无记录'}</div>}
    </section>
-   <p className="hint">{demo?'模拟模式 · 不会连接实体键盘':'关闭面板后继续在托盘运行，退出时恢复日常灯效。'}</p>
+   <p className="hint">{demo?'模拟模式 · 不会连接实体键盘':<>关闭面板后继续在托盘运行，退出时恢复日常灯效。 <button className="text" onClick={()=>submit({action:'reconnect'})}>重连键盘</button></>}</p>
   </main>
  </div>
 }

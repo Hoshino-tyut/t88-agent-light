@@ -13,6 +13,7 @@ node_modules/
 .env*
 agent_light_config.json
 studio/settings.json
+studio/openrgb.json
 studio/demo.json
 .vscode/
 .idea/

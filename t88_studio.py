@@ -99,7 +99,7 @@ def tray_main(rt, url, server):
     tray = pystray.Icon(
         "T88Studio",
         icon_image(),
-        f"AI 哨灯 · T88 v{__version__}",
+        f"AI 哨灯 · Agent Light v{__version__}",
         pystray.Menu(
             m("打开灯控面板", lambda: open_ui(url), default=True),
             m("AI 哨灯", switch, checked=lambda item: rt.engine.info()["settings"]["enabled"]),

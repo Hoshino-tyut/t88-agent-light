@@ -16,6 +16,7 @@ BANNED = {
     ".venv",
     "__pycache__",
     "settings.json",
+    "openrgb.json",
     "demo.json",
     "agent_light_config.json",
     "vendor",

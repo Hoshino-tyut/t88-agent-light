@@ -1,8 +1,10 @@
 """Loopback-only T88 studio. One application, one HID worker, many views."""
 
+import copy
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -12,7 +14,7 @@ from pathlib import Path
 from agent_light.config import ConfigStore
 from agent_light.models import AgentState, StateEvent
 
-from . import __version__
+from . import __version__, openrgb
 from .lighting import MODES, STATES, Output, Studio, defaults, migrate, new_profiles, validate
 from .monitor import build_adapter
 
@@ -52,6 +54,10 @@ KEYBOARD = json.loads((ROOT / "layout.json").read_text(encoding="utf-8"))
 
 
 class Demo:
+    def __init__(self, key=""):
+        self.openrgb = bool(key)
+        self.name = "Demo RGB Keyboard" if key else ""
+
     ready = True
     problem = ""
 
@@ -66,13 +72,19 @@ class Demo:
 
 
 class Runtime:
-    def __init__(self, demo=False):
+    def __init__(self, demo=False, *, rgb_port=openrgb.PORT, folder=None):
         self.demo = demo
         self.stop = threading.Event()
         self.retry = threading.Event()
         self.writer = threading.RLock()
         self.adapters = {}
-        self.path = data_folder() / ("demo.json" if demo else "settings.json")
+        self.port = rgb_port
+        self.devices = []
+        self.scan_error = ""
+        self.handoff = None
+        root = folder or data_folder()
+        self.path = root / ("demo.json" if demo else "settings.json")
+        self.rgb_path = root / "openrgb.json"
         self.store = ConfigStore(
             str(data_folder() / "agent_light_config.json") if FROZEN else None
         )
@@ -104,17 +116,102 @@ class Runtime:
                     self.store.get_flag("global_enabled", True)
                     and not self.store.get_flag("listen_only", False)
                 )
-        self.engine = Studio(Demo() if demo else Output(), settings)
+        self.native = settings
+        self.target = ""
+        self.rgb = defaults(False)
+        self.rgb["profiles"] = new_profiles(enabled)
+        if not demo and self.rgb_path.exists():
+            saved = json.loads(self.rgb_path.read_text(encoding="utf8"))
+            self.target = saved["device"]
+            if self.target and not re.fullmatch("[0-9a-f]{32}", self.target):
+                raise ValueError("OpenRGB 设备标识无效")
+            self.rgb = migrate(saved["settings"], enabled)
+            self._portable(self.rgb)
+        if self.target:
+            settings = self.rgb
+        self.engine = Studio(self.make_output(self.target), settings)
         self.started = False
         for key, agent in self.agents.items():
             agent.enabled = settings["profiles"][key]["enabled"]
         self.worker = threading.Thread(target=self.run, name="sole-t88-writer")
 
-    def _save(self, cfg):
+    def make_output(self, key):
+        if self.demo:
+            return Demo(key)
+        return openrgb.OpenRGB(key, self.port) if key else Output()
+
+    @staticmethod
+    def _portable(cfg):
+        if any(
+            profile[state]["kind"] == "builtin"
+            for profile in cfg["profiles"].values()
+            for state in STATES
+        ):
+            raise ValueError("OpenRGB 只支持通用灯效")
+
+    def _persist(self, path, doc):
         if not self.demo:
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf8")
-            tmp.replace(self.path)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf8")
+            tmp.replace(path)
+
+    def _save(self, cfg):
+        if self.target:
+            self._portable(cfg)
+            self._persist(self.rgb_path, dict(device=self.target, settings=cfg))
+            self.rgb = cfg
+        else:
+            self._persist(self.path, cfg)
+            self.native = cfg
+
+    def scan(self):
+        self.devices = []
+        self.scan_error = ""
+        if self.demo:
+            self.devices = [
+                dict(id="demo", name="Demo RGB Keyboard", leds=87, supported=True, reason="")
+            ]
+            return
+        try:
+            self.devices = openrgb.discover(self.port)
+            if not self.devices:
+                self.scan_error = "OpenRGB 没有报告键盘，请先检查设备是否受支持。"
+        except openrgb.SDKError as exc:
+            self.scan_error = str(exc)
+        except OSError:
+            self.scan_error = "未连接到 OpenRGB。请在 SDK 服务器页启动本机服务，然后重新检测。"
+
+    def choose_output(self, data):
+        driver = data.get("driver")
+        key = data.get("device") if driver == "openrgb" else ""
+        if driver not in ("t88", "openrgb") or (
+            driver == "openrgb"
+            and not any(row["id"] == key and row["supported"] for row in self.devices)
+        ):
+            raise ValueError("请先检测并选择可用的键盘")
+        if key == self.target:
+            return
+        current = self.engine.info()["settings"]
+        cfg = copy.deepcopy(self.rgb if key else self.native)
+        cfg["enabled"] = current["enabled"]
+        for name, p in cfg["profiles"].items():
+            p["enabled"] = current["profiles"][name]["enabled"]
+        output = self.make_output(key)
+        if not key:
+            self._persist(self.path, cfg)
+            self.native = cfg
+        else:
+            self.rgb = cfg
+        self._persist(self.rgb_path, dict(device=key, settings=self.rgb))
+        self.target = key
+        if self.started:
+            done = threading.Event()
+            self.handoff = (output, cfg, done)
+            self.engine.wake.set()
+            if not done.wait(10):
+                raise OSError("切换超时")
+        else:
+            self.engine.handoff(output, cfg)
 
     def _sync_adapters(self):
         for key, agent in self.agents.items():
@@ -185,6 +282,13 @@ class Runtime:
             while not self.stop.is_set():
                 eng.wake.clear()
                 try:
+                    if self.handoff:
+                        output, cfg, done = self.handoff
+                        self.handoff = None
+                        try:
+                            eng.handoff(output, cfg)
+                        finally:
+                            done.set()
                     self.expire_sessions()
                     force = self.retry.is_set()
                     self.retry.clear()
@@ -232,6 +336,13 @@ class Runtime:
                 mode="demo" if self.demo else "local",
             )
         info.update(
+            output=dict(
+                driver="openrgb" if self.target else "t88",
+                device=self.target,
+                name=getattr(self.engine.out, "name", "") if self.target else "T88",
+                devices=self.devices,
+                error=self.scan_error,
+            ),
             ready=self.engine.out.ready,
             problem=self.engine.out.problem,
             demo=self.demo,
@@ -254,7 +365,7 @@ class Runtime:
                         raise ValueError("缺少设置")
                     if scope == "master" and set(patch) == {"enabled"}:
                         cfg.update(patch)
-                    elif scope == "base":
+                    elif scope == "base" and not self.target:
                         cfg["base"].update(patch)
                     elif scope in ("agent", *STATES) and data.get("agent") in self.available:
                         profile = cfg["profiles"][data["agent"]]
@@ -272,6 +383,10 @@ class Runtime:
                 self._save(cfg)
                 self.engine.configure(cfg)
                 self._sync_adapters()
+            elif action == "scan":
+                self.scan()
+            elif action == "output":
+                self.choose_output(data)
             elif action == "dismiss":
                 self.engine.dismiss(data.get("number"))
             elif action == "preview":
