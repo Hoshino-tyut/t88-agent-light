@@ -15,9 +15,17 @@ from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
 from agent_light.processes import PANEL_MUTEX
-from studio.server import Runtime, make_server
+from studio import __version__
+from studio.server import Runtime, data_folder, make_server
+from studio.startup import for_application
 
-ROOT = Path(__file__).resolve().parent
+ROOT = (
+    Path(sys.executable).parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+)
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(ROOT / "studio" / "vendor"))
 
 
 def open_ui(url):
@@ -58,6 +66,26 @@ def icon_image(size=128):
 
 def tray_main(rt, url, server):
     import pystray
+    import pythoncom
+
+    startup = for_application(ROOT / "t88_studio.py")
+
+    def is_enabled(item):
+        pythoncom.CoInitialize()
+        try:
+            return startup.enabled()
+        finally:
+            pythoncom.CoUninitialize()
+
+    def toggle_startup(icon, item):
+        pythoncom.CoInitialize()
+        try:
+            startup.set_enabled(not startup.enabled())
+            icon.update_menu()
+        except Exception as exc:
+            ctypes.windll.user32.MessageBoxW(None, str(exc), "AI 哨灯 · 开机自启", 0x10)
+        finally:
+            pythoncom.CoUninitialize()
 
     def switch():
         enabled = not rt.engine.info()["settings"]["enabled"]
@@ -71,10 +99,11 @@ def tray_main(rt, url, server):
     tray = pystray.Icon(
         "T88Studio",
         icon_image(),
-        "AI 哨灯 · T88 独立灯控",
+        f"AI 哨灯 · T88 v{__version__}",
         pystray.Menu(
             m("打开灯控面板", lambda: open_ui(url), default=True),
             m("AI 哨灯", switch, checked=lambda item: rt.engine.info()["settings"]["enabled"]),
+            m("登录后自动启动", toggle_startup, checked=is_enabled),
             m("试灯一轮", lambda: rt.engine.preview("cycle")),
             pystray.Menu.SEPARATOR,
             m("恢复日常灯效并退出", finish),
@@ -87,18 +116,35 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--check-install", action="store_true")
+    parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     os.chdir(ROOT)
-    log_name = "demo.log" if args.demo else "studio.log"
+    data_folder().mkdir(parents=True, exist_ok=True)
+    log_name = "check.log" if args.check_install else "demo.log" if args.demo else "studio.log"
     logging.basicConfig(
         handlers=[
             RotatingFileHandler(
-                ROOT / "studio" / log_name, maxBytes=256000, backupCount=2, encoding="utf8"
+                data_folder() / log_name, maxBytes=256000, backupCount=2, encoding="utf8"
             )
         ],
         level=logging.INFO,
         format="%(asctime)s %(message)s",
     )
+    if args.check_install:
+        # Validate lazy Windows imports without starting the worker, opening a
+        # device or touching the user's Startup folder.
+        import hid
+        import pystray
+
+        from studio.startup import Shortcut
+
+        if not callable(hid.enumerate) or not pystray.Icon.HAS_MENU:
+            raise RuntimeError("Desktop libraries unavailable")
+        Shortcut._new()
+        icon_image()
+        logging.info("Windows dependencies loaded, v%s", __version__)
+        return
     url = "http://127.0.0.1:%d/" % (8769 if args.demo else 8766)
     if not args.demo:
         handle, acquired = mutex()

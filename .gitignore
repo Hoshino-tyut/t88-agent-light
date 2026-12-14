@@ -18,3 +18,8 @@ studio/demo.json
 .idea/
 Thumbs.db
 .DS_Store
+/build/
+/dist/
+/studio/vendor/
+*.msi
+*.exe

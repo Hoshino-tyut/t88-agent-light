@@ -7,7 +7,7 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -38,6 +38,7 @@ class Cursor:
     session: str = ""
     skipping: bool = False
     signature: int | None = None
+    turns: dict[str, tuple[str, bool]] = field(default_factory=dict)
 
 
 def decode(agent, cursor, line, source, modified):
@@ -129,6 +130,25 @@ def decode(agent, cursor, line, source, modified):
         "permission_response",
     ):
         state = State.THINKING
+    if agent == "codex" and state:
+        # Final text and bookkeeping records can be written after task_complete.
+        # Require another start before allowing them to revive a closed turn.
+        if kind == "message" and body.get("phase") == "final_answer":
+            return
+        active, closed = cursor.turns.get(sid, ("", False))
+        if kind in ("task_started", "turn_started", "turn/start"):
+            if closed and turn and turn == active:
+                return
+            active, closed = turn, False
+        elif active and turn and active != turn:
+            return
+        elif state == State.IDLE:
+            closed = True
+        elif closed:
+            return
+        if sid not in cursor.turns and len(cursor.turns) >= 256:
+            cursor.turns.pop(next(iter(cursor.turns)))
+        cursor.turns[sid] = (active, closed)
     if state:
         stamp = obj.get("timestamp")
         if isinstance(stamp, str):
@@ -192,6 +212,7 @@ class SessionMonitor(BaseAgentAdapter):
                 f.seek(max(0, c.offset - 96))
                 if hash(f.read(min(c.offset, 96))) != c.signature:
                     c.offset, c.skipping, c.session = 0, False, file_session(path)
+                    c.turns.clear()
             if stat.st_size - c.offset > TAIL:
                 c.offset = stat.st_size - TAIL
                 c.skipping = True

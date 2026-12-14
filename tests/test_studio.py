@@ -22,6 +22,38 @@ class Timeline(unittest.TestCase):
         self.s.step()
         return self.s.info()["current"]
 
+    def test_idle_keepalive_respects_disable_and_does_not_reset_work_animation(self):
+        from studio.server import Demo
+
+        for secs in (0, 20):
+            now = 0
+            output = Demo()
+            sent = []
+            output.write = lambda frame, switch: sent.append((frame, switch)) or True
+            lamp = Studio(output, self.cfg, clock=lambda: now, resync=secs)
+            for now in (0, 0.4, 1.5, 3):
+                lamp.step()
+            writes = len(sent)
+            for now in (8, 16, 19.9):
+                lamp.step()
+            self.assertEqual(len(sent), writes)
+            now = 20.1
+            lamp.step()
+            self.assertEqual(len(sent), writes + int(secs > 0))
+            lamp.event("codex", "thinking")
+            lamp.step()
+            sent.clear()
+            for now in (30, 45, 60, 72):
+                lamp.step()
+            self.assertFalse(any(switch for _, switch in sent))
+            lamp.event("codex", "idle", False)
+            for now in (80, 80.5, 82):
+                lamp.step()
+            sent.clear()
+            for now in (91, 99):
+                lamp.step()
+            self.assertFalse(sent)
+
     def test_complete_restores_even_on_duplicate_idle(self):
         self.s.event("codex", "thinking")
         self.assertEqual(self.step(0.1), "thinking")

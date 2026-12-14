@@ -127,3 +127,52 @@ class Replays(unittest.TestCase):
         self.assertEqual(len(self.poll()["sessions"]), 2)
         self.append("chat", dict(type="task_complete", session_id="a"))
         self.assertEqual(self.poll()["active"], "await")
+
+    def test_large_rollout_final_metadata_does_not_revive_closed_turn(self):
+        self.append("session", "x" * 1_100_000)
+        self.append(
+            "session", dict(type="event_msg", payload=dict(type="task_started", turn_id="one"))
+        )
+        self.append(
+            "session", dict(type="event_msg", payload=dict(type="task_complete", turn_id="one"))
+        )
+        self.append(
+            "session",
+            dict(
+                type="response_item",
+                payload=dict(type="message", role="assistant", phase="final_answer"),
+            ),
+        )
+        self.select("codex")
+        self.assertFalse(self.poll()["sessions"])
+        self.append("session", dict(type="response_item", payload=dict(type="reasoning")))
+        self.assertEqual(self.poll()["current"], "base")
+        self.append(
+            "session", dict(type="event_msg", payload=dict(type="task_started", turn_id="two"))
+        )
+        self.assertEqual(self.poll()["current"], "thinking")
+
+    def test_recent_file_with_only_trailing_final_answer_is_not_work(self):
+        self.append(
+            "session",
+            dict(
+                type="response_item",
+                payload=dict(type="message", role="assistant", phase="final_answer"),
+            ),
+        )
+        self.select("codex")
+        self.assertFalse(self.poll()["sessions"])
+
+    def test_late_end_does_not_block_approval_in_new_turn(self):
+        for kind, turn in [
+            ("task_started", "a"),
+            ("task_started", "b"),
+            ("task_complete", "a"),
+            ("approval_request", "b"),
+        ]:
+            self.append("turns", dict(type="event_msg", payload=dict(type=kind, turn_id=turn)))
+        self.assertEqual(self.poll()["current"], "await")
+        self.append(
+            "turns", dict(type="event_msg", payload=dict(type="task_complete", turn_id="b"))
+        )
+        self.assertEqual(self.poll()["current"], "done")

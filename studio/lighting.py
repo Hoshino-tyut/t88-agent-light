@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -24,6 +25,19 @@ STATES = ("thinking", "await", "done")
 PRIORITY = {"idle": 0, "thinking": 1, "await": 2}
 NAMES = {"devicedriver.exe", "t88 driver.exe"}
 DURATION = 2.7
+
+
+# Some units report a successful transfer but lose the idle effect.
+def resync_seconds():
+    try:
+        seconds = float(os.environ.get("T88_RESYNC", "20"))
+    except ValueError:
+        return 20
+    if seconds == 0:
+        return 0
+    return seconds if math.isfinite(seconds) and seconds >= 5 else 20
+
+
 KINDS = ("solid", "breath", "blink", "pulse", "builtin")
 COLORS = {
     "codex": "#4798ff",
@@ -270,7 +284,7 @@ class Output:
 
 
 class Studio:
-    def __init__(self, output, settings, clock=time.monotonic):
+    def __init__(self, output, settings, clock=time.monotonic, resync=None):
         self.out = output
         self.cfg = validate(settings)
         self.clock = clock
@@ -291,6 +305,8 @@ class Studio:
         self.synced = False
         self.repeat = 0
         self.retry = 0
+        self.resync_seconds = resync_seconds() if resync is None else resync
+        self.resync_at = 0
         self.revision = 0
         self.force = False
         self.history = []
@@ -466,6 +482,15 @@ class Studio:
                 return
             now = self.clock()
             target, key = self._target(now)
+            # Resend only the daily preset. Resetting an active animation can
+            # create a visible flash and should not be used as a heartbeat.
+            reassert = bool(
+                self.resync_seconds
+                and target == "base"
+                and self.synced
+                and self.has_written
+                and now >= self.resync_at
+            )
             changed = self.current != target or self.lit_agent != key or self.force
             if changed:
                 self.force = False
@@ -487,10 +512,17 @@ class Studio:
                 and self.sent_state == target
                 and not self.repeat
                 and not changed
+                and not reassert
             ):
                 self.synced = True
                 return
-            switch = changed or self.last is None or self.last.mode != frame.mode or fixed
+            switch = (
+                changed
+                or reassert
+                or self.last is None
+                or self.last.mode != frame.mode
+                or fixed
+            )
             rev = self.revision
         # A HID transaction may block for ~200 ms. Do not hold the event lock.
         ok = self.out.write(frame, switch)
@@ -506,6 +538,8 @@ class Studio:
                 return
             self.last = frame
             self.sent_state = target
+            if target == "base" and (changed or reassert):
+                self.resync_at = self.clock() + self.resync_seconds
             if changed:
                 label = {
                     "base": "日常 · " + MODES[frame.mode],

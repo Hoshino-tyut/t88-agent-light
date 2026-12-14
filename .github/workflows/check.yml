@@ -27,3 +27,59 @@ jobs:
       - run: npm run build --prefix studio
       - run: git diff --exit-code -- studio/public
       - run: python tools/check_release.py
+      - name: Build per-user MSI
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install -r studio/requirements.txt cx_Freeze==8.7.4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe setup.py bdist_msi
+      - name: Unpack and test the actual installer without hardware
+        run: |
+          $msi = (Get-Item dist/*.msi).FullName
+          $target = Join-Path $env:RUNNER_TEMP "t88-unpacked"
+          & msiexec.exe /a "$msi" /qn "TARGETDIR=$target" | Out-Null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = python -c "from studio import __version__; print(__version__)"
+          python tools/smoke_windows.py "$target/T88AgentLight.exe" $version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag and package version differ."
+          }
+          git archive --format=zip --prefix=t88-agent-light/ --output="dist/t88-agent-light-$version-source.zip" HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem dist/*.msi, dist/*.zip -File | Sort-Object Name | ForEach-Object {
+            (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + "  " + $_.Name
+          } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v1.')
+        with:
+          name: checked-release
+          path: |
+            dist/*.msi
+            dist/*-source.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: test
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v1.') && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-release
+          path: dist
+      - name: Publish checked release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/*.msi dist/*-source.zip dist/SHA256SUMS.txt \
+            --verify-tag --title "T88 Agent Light $GITHUB_REF_NAME" \
+            --notes-file "docs/release-$GITHUB_REF_NAME.md"

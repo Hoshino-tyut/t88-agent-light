@@ -10,7 +10,7 @@ if not exist ".venv\Scripts\python.exe" (
   )
   if errorlevel 1 goto failed
 )
-".venv\Scripts\python.exe" -c "import hid, pystray, PIL" >nul 2>&1
+".venv\Scripts\python.exe" -c "import hid, pystray, PIL, pythoncom, win32com.shell.shell" >nul 2>&1
 if errorlevel 1 (
   ".venv\Scripts\python.exe" -m pip install -r studio\requirements.txt
   if errorlevel 1 goto failed

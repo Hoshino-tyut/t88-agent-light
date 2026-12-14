@@ -33,3 +33,37 @@ test('a late approval cannot resurrect an ended turn', async () => {
   await waiting
   assert.deepEqual(sent.map(e=>e.state),['thinking','await','idle'])
 })
+
+test('a rejected approval cannot turn into a success flash at turn/end', async () => {
+  const events = []
+  const handlers = new Map()
+  track({on:(type,fn)=>handlers.set(type,fn)}, e=>events.push(e))
+  const emit = (id,type,data={})=>handlers.get('session/event')({id},{type,data})
+  emit('a','turn/start')
+  emit('b','turn/start')
+  emit('a','approval/asked',{id:'req-1'})
+  assert.equal(events.at(-1).state,'await')
+  emit('a','approval/decided',{id:'req-1',outcome:'rejected'})
+  assert.equal(events.at(-1).state,'thinking')
+  emit('a','turn/end',{reason:{kind:'completed'}})
+  assert.equal(events.at(-1).outcome,'cancelled')
+  emit('b','turn/end',{reason:{kind:'completed'}})
+  assert.equal(events.at(-1).outcome,'completed')
+  emit('a','turn/start')
+  const allowed = await handlers.get('approval/request')({sessionId:'a'},async()=>'allowed-once')
+  assert.equal(allowed,'allowed-once')
+  emit('a','turn/end',{reason:{kind:'completed'}})
+  assert.equal(events.at(-1).outcome,'completed')
+})
+
+test('approval promise fallback handles refusal without leaking the request', async () => {
+  const events = []
+  const handlers = new Map()
+  track({on:(type,fn)=>handlers.set(type,fn)}, e=>events.push(e))
+  const turn=handlers.get('session/event')
+  turn({id:'a'},{type:'turn/start'})
+  await handlers.get('approval/request')({note:'not-public'},async()=>'rejected')
+  turn({id:'a'},{type:'turn/end',data:{reason:{kind:'completed'}}})
+  assert.equal(events.at(-1).outcome,'cancelled')
+  assert.ok(!JSON.stringify(events).includes('not-public'))
+})

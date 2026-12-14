@@ -30,3 +30,20 @@ git diff --exit-code -- studio/public
 2. 连接有线 T88，确认初次导入或选择日常灯效，执行一轮试灯，复核退出后能恢复。
 3. 在同一客户端打开两个对话，令其中一个等待确认。结束另一个，确认等待灯继续亮。分别验证正常结束、中止和超时。
 4. 若未完成某客户端的真实测试，在 README 的验证范围中标明。确认仓库和压缩包都不含个人设置、日志、抓包、厂商文件或私有插件配置。
+
+## 构建和验证安装包
+
+在完成前端构建的干净检出中执行以下命令。请确保模拟端口 8769 空闲。使用临时文件夹验证 MSI，无需安装到系统或连接 USB 设备。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install cx_Freeze==8.7.4
+.\.venv\Scripts\python.exe setup.py bdist_msi
+$target = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+$msi = (Get-Item dist/*.msi).FullName
+& msiexec.exe /a "$msi" /qn "TARGETDIR=$target" | Out-Null
+if ($LASTEXITCODE) { throw "MSI extraction failed" }
+$version = .\.venv\Scripts\python.exe -c "from studio import __version__; print(__version__)"
+.\.venv\Scripts\python.exe tools/smoke_windows.py "$target/T88AgentLight.exe" $version
+```
+
+测试会检查打包文件、加载硬件与托盘依赖，在独立的数据目录运行模拟程序，核对等待、交接、完成、失败和退出。发版前另需检查实体灯光。发布工作流只在版本匹配的 v1 标签上创建 Release，发布说明放在 `docs/release-vX.Y.Z.md`。

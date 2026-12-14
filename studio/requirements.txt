@@ -2,3 +2,4 @@ pystray==0.19.5
 six==1.17.0
 Pillow==13.0.0
 hidapi==0.16.0
+pywin32==312

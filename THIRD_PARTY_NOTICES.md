@@ -1,5 +1,13 @@
 # Third-party notices
 
+The Windows installer includes runtime licenses under `notices`, including
+CPython, cx_Freeze, freeze-core, Pillow, six, pywin32 and hidapi. The project
+selects the BSD-style license for cython-hidapi. The build also includes the
+Microsoft Visual C++ runtime. pystray is distributed under the LGPL with its
+unmodified Python sources in `notices/pystray-0.19.5`. To use a modified copy,
+replace pystray in the build environment and rebuild as in CONTRIBUTING.md.
+The MIT license covers this project's own code.
+
 The compiled panel contains code from the following packages.
 
 ## react

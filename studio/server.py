@@ -2,6 +2,8 @@
 
 import json
 import logging
+import os
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,6 +12,7 @@ from pathlib import Path
 from agent_light.config import ConfigStore
 from agent_light.models import AgentState, StateEvent
 
+from . import __version__
 from .lighting import MODES, STATES, Output, Studio, defaults, migrate, new_profiles, validate
 from .monitor import build_adapter
 
@@ -27,7 +30,16 @@ AGENT_ALIASES = {
     "deepseek-harness": "dsh",
 }
 
-ROOT = Path(__file__).resolve().parent
+FROZEN = bool(getattr(sys, "frozen", False))
+ROOT = Path(sys.executable).parent / "studio" if FROZEN else Path(__file__).resolve().parent
+
+
+def data_folder():
+    if FROZEN:
+        return Path(os.environ["LOCALAPPDATA"]) / "T88AgentLight"
+    return ROOT
+
+
 ASSETS = ROOT / "public"
 LOG = logging.getLogger("studio")
 FILES = {
@@ -60,8 +72,10 @@ class Runtime:
         self.retry = threading.Event()
         self.writer = threading.RLock()
         self.adapters = {}
-        self.path = ROOT / ("demo.json" if demo else "settings.json")
-        self.store = ConfigStore()
+        self.path = data_folder() / ("demo.json" if demo else "settings.json")
+        self.store = ConfigStore(
+            str(data_folder() / "agent_light_config.json") if FROZEN else None
+        )
         self.agents = self.store.agents()
         self.last_callback = {}
         if "qoderwork" in self.agents:
@@ -331,6 +345,7 @@ class Handler(BaseHTTPRequestHandler):
                     ok=True,
                     service="agent-sunny-light",
                     app="t88-studio",
+                    version=__version__,
                     demo=self.server.rt.demo,
                 )
             )
